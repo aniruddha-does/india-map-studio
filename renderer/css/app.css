@@ -1,0 +1,40 @@
+/* India Map Studio: desktop layout overrides on top of the Map Maker styles. */
+
+body.desktop { min-height: 100vh; }
+
+.desktop .maps-page { max-width: none; padding: 16px 20px 4px; }
+.desktop .maps-intro { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+.desktop .maps-intro h1 { font-size: 1.25rem; }
+.desktop .maps-layout { grid-template-columns: 340px minmax(0, 1fr); gap: 20px; }
+
+/* The settings column scrolls on its own so the map stays in view. */
+.desktop .maps-side {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+  padding-right: 6px;
+}
+.desktop .maps-stage { position: sticky; top: 12px; }
+/* Fit the whole canvas in the window: the title row above it takes about 56px. */
+.desktop .stage-frame svg { max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); }
+
+/* Small confirmation after a file is saved. */
+.studio-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translate(-50%, 12px);
+  max-width: 80vw;
+  padding: 9px 16px;
+  border-radius: 8px;
+  background: #1a1a2e;
+  color: #fff;
+  font-size: 0.9rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  z-index: 1000;
+}
+.studio-toast.show { opacity: 1; transform: translate(-50%, 0); }

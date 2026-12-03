@@ -1,0 +1,519 @@
+/* ==========================================================================
+   India Geodata -- Main Stylesheet
+   https://yashveeeeeeer.github.io/india-geodata/
+   ========================================================================== */
+
+/* --- Variables --- */
+:root {
+  --color-primary:       #1e3a5f;
+  --color-primary-light: #2d5a8e;
+  --color-accent:        #f59e0b;
+  --color-accent-hover:  #d97706;
+  --color-link:          #92400e;
+  --color-link-hover:    #78350f;
+  --color-bg:            #ffffff;
+  --color-bg-light:      #f8fafc;
+  --color-text:          #1a1a2e;
+  --color-muted:         #64748b;
+  --color-border:        #e2e8f0;
+  --color-code-bg:       #1e293b;
+
+  --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                 Roboto, Oxygen, Ubuntu, Cantarell, 'Helvetica Neue', sans-serif;
+  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+
+  --header-height: 56px;
+  --container-max: 960px;
+  --radius:    8px;
+  --radius-sm: 4px;
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.08);
+  --shadow-md: 0 4px 12px rgba(0,0,0,0.1);
+  --transition: 0.2s ease;
+}
+
+/* --- Reset --- */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; font-size: 15px; -webkit-text-size-adjust: 100%; }
+body {
+  font-family: var(--font-family);
+  line-height: 1.6;
+  color: var(--color-text);
+  background: var(--color-bg);
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--color-link); text-decoration: none; transition: color var(--transition); }
+a:hover { color: var(--color-link-hover); }
+ul, ol { list-style: none; }
+button { font-family: inherit; cursor: pointer; border: none; background: none; }
+code, pre { font-family: var(--font-mono); }
+
+/* --- Header --- */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--color-primary);
+  color: #fff;
+  height: var(--header-height);
+  display: flex;
+  align-items: center;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+}
+.header-inner {
+  width: 100%;
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.site-title {
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.1rem;
+  text-decoration: none;
+}
+.site-title:hover { color: #fff; opacity: 0.9; }
+.site-nav { display: flex; align-items: center; gap: 24px; }
+.site-nav a {
+  color: rgba(255,255,255,0.85);
+  font-size: 0.88rem;
+  font-weight: 500;
+  padding-bottom: 2px;
+  border-bottom: 2px solid transparent;
+  transition: color var(--transition), border-color var(--transition);
+}
+.site-nav a:hover { color: #fff; border-bottom-color: var(--color-accent); }
+
+/* Projects dropdown: opens on hover or keyboard focus; on touch the parent link
+   just goes to the Projects page, so nothing is unreachable without JavaScript. */
+.nav-drop { position: relative; display: inline-flex; align-items: center; }
+.nav-drop > a { display: inline-flex; align-items: center; gap: 4px; }
+.nav-caret { transition: transform var(--transition); }
+.nav-drop:hover .nav-caret, .nav-drop:focus-within .nav-caret { transform: rotate(180deg); }
+.nav-drop-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 150px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  padding: 4px;
+  display: none;
+  flex-direction: column;
+}
+.nav-drop:hover .nav-drop-menu, .nav-drop:focus-within .nav-drop-menu { display: flex; }
+
+/* The 8px below the trigger used to be a dead zone: the pointer left .nav-drop on
+   its way to the menu, so the menu closed before it could be reached. These two
+   invisible strips bridge it. Only on hover-capable devices -- on a touch screen
+   the menu never opens anyway, and a stray strip there would swallow taps on nav
+   links that have wrapped onto a second row. */
+@media (hover: hover) {
+  .nav-drop::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    height: 10px;
+  }
+  .nav-drop-menu::before {
+    content: "";
+    position: absolute;
+    top: -8px;
+    left: 0;
+    right: 0;
+    height: 8px;
+  }
+}
+.nav-drop-menu a {
+  color: var(--color-text);
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border-bottom: none;
+  white-space: nowrap;
+}
+.nav-drop-menu a:hover { color: var(--color-text); background: var(--color-bg-light); border-bottom-color: transparent; }
+@media (hover: none) { .nav-drop-menu { display: none !important; } }
+
+/* --- Container --- */
+.container { width: 100%; max-width: var(--container-max); margin: 0 auto; padding: 24px; }
+main { flex: 1; }
+
+/* --- Hero --- */
+.hero {
+  padding: 32px 24px 20px;
+}
+.hero-inner { max-width: calc(var(--container-max) - 48px); margin: 0 auto; }
+.hero h1 { font-size: 1.9rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.025em; }
+
+/* --- Catalog Section --- */
+.catalog-section { max-width: var(--container-max); margin: 0 auto; padding: 0 24px 48px; }
+.catalog-section :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+
+/* --- Category navigation --- */
+.category-select { display: block; margin-bottom: 28px; font-size: 14px; font-weight: 500; }
+.category-select select { display: block; width: 100%; min-width: 0; min-height: 46px; margin-top: 6px; padding: 10px 12px; font: inherit; font-size: 16px; font-weight: 400; color: var(--color-text); background: var(--color-bg); border: 1px solid #8290a3; border-radius: 4px; }
+
+/* --- Dataset details --- */
+.catalog-note { font-size: 14px; color: var(--color-muted); margin-bottom: 12px; }
+.dataset-meta { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 8px; font-size: 14px; color: var(--color-muted); }
+.dataset-meta > div { display: flex; flex-wrap: wrap; gap: 0 5px; }
+.dataset-meta dt { font-weight: 400; }
+.dataset-meta dt::after { content: ':'; }
+.dataset-sources { grid-column: 1 / -1; font-size: 14px; }
+.dataset-sources > summary { cursor: pointer; color: var(--color-link); width: fit-content; padding: 6px 0; min-height: 36px; }
+.dataset-sources[open] { padding: 0 14px 14px; border-left: 2px solid var(--color-border); }
+.dataset-sources ul { list-style: disc; margin: 8px 0 8px 20px; }
+.dataset-sources p { margin-top: 6px; }
+.dataset-sources :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* --- Category Groups --- */
+#datasetList { border-top: 1px solid var(--color-border); }
+.category-group { border-bottom: 1px solid var(--color-border); scroll-margin-top: calc(var(--header-height) + 16px); }
+.category-heading {
+  padding: 18px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.category-heading::-webkit-details-marker { display: none; }
+.category-heading h2 { display: flex; align-items: center; justify-content: space-between; gap: 20px; font-size: 20px; font-weight: 600; line-height: 1.4; }
+.category-heading svg { flex-shrink: 0; color: var(--color-primary); transition: transform 220ms ease; }
+.category-group[open] > .category-heading svg { transform: rotate(180deg); }
+.category-heading:hover { color: var(--color-primary); }
+.category-content { min-height: 0; overflow: hidden; }
+.category-content :focus-visible { outline-offset: -2px; }
+.category-content > .dataset-card:last-child { border-bottom: 0; }
+@supports selector(details::details-content) {
+  .category-group::details-content { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms ease, content-visibility 220ms allow-discrete; }
+  .category-group[open]::details-content { grid-template-rows: 1fr; }
+  .category-group.category-jump::details-content { transition: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .category-heading svg, .category-group::details-content { transition: none; }
+}
+
+/* --- Dataset Cards --- */
+.dataset-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 24px;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+  padding: 20px 0 14px;
+  scroll-margin-top: calc(var(--header-height) + 16px);   /* linked by #name */
+}
+.dataset-header { min-width: 0; }
+.dataset-title { font-size: 18px; font-weight: 600; line-height: 1.4; }
+.dataset-desc { font-size: 15px; line-height: 1.6; color: #475569; margin-top: 6px; }
+.dataset-tags { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
+.dataset-tags .tag { font-size: 13px; color: #475569; background: none; padding: 0; border-radius: 0; }
+.dataset-tags .tag-license { border-left: 1px solid var(--color-border); padding-left: 12px; }
+
+/* --- Tags --- */
+.tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 10px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.tag-geojson, .tag-geojsonl  { background: #d1fae5; color: #065f46; }
+.tag-parquet   { background: #dbeafe; color: #1e40af; }
+.tag-pmtiles   { background: #fed7aa; color: #9a3412; }
+.tag-shapefile { background: #e9d5ff; color: #6b21a8; }
+.tag-csv       { background: #f1f5f9; color: #475569; }
+.tag-zip       { background: #f1f5f9; color: #475569; }
+.tag-dta       { background: #f1f5f9; color: #475569; }
+.tag-gif       { background: #fce7f3; color: #9d174d; }
+.tag-license   { background: #dbeafe; color: #1e40af; }
+.tag-geojsonl7z { background: #d1fae5; color: #065f46; }
+
+/* --- Action Buttons --- */
+.dataset-actions {
+  display: flex;
+  align-items: flex-start;
+}
+.catalog-section .btn { min-height: 40px; padding: 8px 12px; font-size: 14px; }
+.expand-card-btn { color: var(--color-primary); border: 1px solid #8290a3; border-radius: 4px; white-space: nowrap; }
+.expand-card-btn:hover { background: var(--color-bg-light); }
+.expand-card-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.dataset-download-links { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 12px; font-size: 14px; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 6px;
+  text-decoration: none;
+  transition: all var(--transition);
+}
+.btn-download {
+  background: var(--color-accent);
+  color: var(--color-text);
+}
+.btn-download:hover {
+  background: var(--color-accent-hover);
+  color: var(--color-text);
+}
+.btn-github {
+  border: 1px solid var(--color-border);
+  color: var(--color-muted);
+  background: var(--color-bg);
+}
+.btn-github:hover {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+/* --- Download disclosure --- */
+.dataset-files {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 16px;
+  background: var(--color-bg-light);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+.dataset-files[hidden] { display: none; }
+
+/* --- File Table --- */
+.file-table-wrap {
+  max-height: 400px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  margin-top: 12px;
+}
+.file-table-wrap::-webkit-scrollbar { width: 6px; }
+.file-table-wrap::-webkit-scrollbar-thumb { background: var(--color-muted); border-radius: 3px; }
+.file-table-wrap::-webkit-scrollbar-track { background: var(--color-bg-light); }
+.file-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.file-table thead th {
+  text-align: left;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-muted);
+  padding: 6px 8px;
+  border-bottom: 2px solid var(--color-border);
+  font-size: 0.72rem;
+  position: sticky;
+  top: 0;
+  background: var(--color-bg);
+  z-index: 1;
+}
+.file-table tbody tr:nth-child(even) { background: var(--color-bg-light); }
+.file-table tbody td { padding: 6px 8px; vertical-align: middle; }
+.btn-file-dl {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-link);
+  text-decoration: none;
+}
+.btn-file-dl:hover { text-decoration: underline; }
+
+/* --- Download Progress Bar --- */
+.dl-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 180px;
+}
+.dl-progress-bar {
+  flex: 1;
+  height: 6px;
+  background: var(--color-border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.dl-progress-fill {
+  height: 100%;
+  background: var(--color-accent);
+  border-radius: 3px;
+  transition: width 0.2s ease;
+}
+.dl-progress-text {
+  font-size: 0.7rem;
+  color: var(--color-muted);
+  white-space: nowrap;
+  min-width: 90px;
+}
+.dl-cancel-btn {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  padding: 2px 4px;
+  border-radius: 3px;
+  line-height: 1;
+}
+.dl-cancel-btn:hover { color: #ef4444; background: #fef2f2; }
+
+/* --- External Notice --- */
+.external-notice { padding: 12px 0; font-size: 0.88rem; color: var(--color-muted); }
+
+/* --- Release Link --- */
+.release-link { margin-top: 10px; font-size: 0.84rem; }
+.release-link a { color: var(--color-link); }
+.release-link a:hover { text-decoration: underline; }
+
+/* --- Release Download Box (for datasets without individual files) --- */
+.release-download-box {
+  padding: 16px 0;
+  font-size: 0.88rem;
+  color: var(--color-text);
+}
+.release-download-box p { margin-bottom: 8px; }
+.release-download-actions { margin: 10px 0; }
+.release-hint { font-size: 0.8rem; color: var(--color-muted); margin-top: 4px; }
+.file-help { margin-top: 10px; font-size: 14px; line-height: 1.6; color: var(--color-muted); }
+.file-help code { font-size: 13px; }
+
+/* --- Footer --- */
+.site-footer {
+  background: var(--color-primary);
+  color: rgba(255,255,255,0.75);
+  text-align: center;
+  padding: 20px 24px;
+  margin-top: 0;
+  font-size: 0.84rem;
+}
+.site-footer a { color: var(--color-accent); }
+.site-footer a:hover { color: #fff; }
+
+/* ==========================================================================
+   About Page
+   ========================================================================== */
+.about-page { max-width: 640px; margin: 0 auto; padding: 40px 24px 60px; }
+.about-page h1 { font-size: 1.8rem; font-weight: 700; margin-bottom: 16px; }
+.about-page h2 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin-top: 36px;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-border);
+}
+.about-page h3 { font-size: 1rem; font-weight: 600; margin: 18px 0 6px; }
+#map-maker { scroll-margin-top: 76px; }
+.about-more > summary { display: inline-block; list-style: none; cursor: pointer; color: var(--color-link); font-size: 0.95rem; text-decoration: underline; text-decoration-color: rgba(245,158,11,0.35); text-underline-offset: 2px; margin: 2px 0 12px; }
+.about-more > summary::-webkit-details-marker { display: none; }
+.about-more > summary:hover { text-decoration-color: var(--color-accent); }
+.about-more > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 2px; }
+.about-more[open] > summary .more, .about-more:not([open]) > summary .less { display: none; }   /* land below the sticky header when linked from the map maker */
+.about-page p { margin-bottom: 12px; font-size: 0.95rem; line-height: 1.7; color: var(--color-text); }
+.about-page a { color: var(--color-link); text-decoration: underline; text-decoration-color: rgba(245,158,11,0.35); text-underline-offset: 2px; }
+.about-page a:hover { text-decoration-color: var(--color-accent); }
+
+.social-links { display: flex; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.social-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text);
+  text-decoration: none;
+  transition: all var(--transition);
+}
+.social-link:hover { border-color: var(--color-accent); color: var(--color-link); }
+.social-link svg { flex-shrink: 0; }
+
+.about-page pre {
+  background: var(--color-code-bg);
+  color: #e2e8f0;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  overflow-x: auto;
+  font-size: 0.85rem;
+  margin: 8px 0 12px;
+}
+.about-page pre code { color: inherit; }
+
+/* ==========================================================================
+   Projects
+   ========================================================================== */
+.projects-page { max-width: 640px; margin: 0 auto; padding: 40px 24px 60px; }
+.projects-page h1 { font-size: 1.8rem; font-weight: 700; margin-bottom: 8px; }
+.projects-intro { color: var(--color-muted); font-size: 0.95rem; margin-bottom: 28px; }
+.project-card {
+  display: block;
+  margin-bottom: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-text);
+  transition: border-color var(--transition);
+}
+.project-card:hover { border-color: var(--color-accent); color: var(--color-text); }
+.project-card h2 { font-size: 1.05rem; font-weight: 600; margin-bottom: 4px; }
+.project-card p { font-size: 0.9rem; color: var(--color-text); margin-bottom: 8px; }
+/* Figures read as an aligned row rather than dot-joined into a sentence. Its
+   own rules rather than the home page's, whose label colour is set for the dark
+   hero it sits on. */
+.project-stats { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 10px; }
+.project-stat { white-space: nowrap; }
+.project-stat b { display: block; font-size: 1.05rem; font-weight: 600; color: var(--color-text); line-height: 1.2; }
+.project-stat i { display: block; font-style: normal; font-size: 0.7rem; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 1px; }
+
+/* ==========================================================================
+   Responsive
+   ========================================================================== */
+@media (max-width: 768px) {
+  .site-header { height: auto; padding: 10px 0; }
+  #map-maker, .dataset-card { scroll-margin-top: 112px; }
+  .category-group { scroll-margin-top: 128px; }
+  .header-inner { flex-direction: column; gap: 6px; padding: 0 16px; }
+  .site-nav { gap: 16px; flex-wrap: wrap; justify-content: center; }
+
+  .hero { padding: 24px 16px 16px; }
+  .hero-inner { max-width: none; }
+  .hero h1 { font-size: 25px; }
+
+  .catalog-section { padding: 0 16px 36px; }
+  .category-heading h2 { font-size: 18px; }
+
+  .dataset-card { column-gap: 16px; }
+  .dataset-title { font-size: 17px; }
+  .btn { font-size: 0.76rem; padding: 5px 10px; }
+
+  .about-page { padding: 24px 16px 40px; }
+  .about-page h1 { font-size: 1.4rem; }
+}
+
+@media (max-width: 600px) {
+  .dataset-card { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+  .dataset-header, .dataset-files { flex-basis: 100%; }
+  .dataset-sources[open] { flex-basis: 100%; }
+  .dataset-files { padding: 12px; }
+}
+
+@media (max-width: 480px) {
+  .btn { justify-content: center; }
+
+  .social-links { flex-direction: column; }
+}
+
+.nav-drop-menu { max-height: min(70vh, 38rem); overflow-y: auto; }
+.source-file-list { margin-top: .8rem; }
+.source-file-list summary { cursor: pointer; padding: .5rem 0; }
