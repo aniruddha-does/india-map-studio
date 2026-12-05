@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>India Map Studio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/maps.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="page-maps desktop">
+<main>
+<div class="maps-page" id="mapMaker" data-base="data/" data-assets="./">
+  
+
+  <div class="maps-intro">
+    <h1>India Map Studio</h1>
+  </div>
+
+  <div class="maps-layout">
+
+    <aside class="maps-side">
+
+      <details class="panel" open>
+        <summary>Region</summary>
+        <div class="panel-body">
+          <div class="field">
+              <span class="field-label">States (one or several)</span>
+              <div id="statePick"></div>
+          </div>
+          <div class="field">
+              <label for="level">Divide into</label>
+              <select id="level">
+                <optgroup label="Administrative">
+                  <option value="states">States</option>
+                  <option value="districts" selected>Districts</option>
+                  <option value="subdistricts">Sub-districts</option>
+                  <option value="blocks">Blocks</option>
+                </optgroup>
+                <optgroup label="Electoral">
+                  <option value="parliament">Parliamentary constituencies</option>
+                  <option value="assembly">Assembly constituencies</option>
+                </optgroup>
+              </select>
+          </div>
+          <div class="field" id="districtField" hidden>
+            <span class="field-label">Districts (one or several)</span>
+            <div id="districtPick"></div>
+          </div>
+          <button class="btn-plain secondary" id="statesFromData" type="button">Select the states named in my data</button>
+          <p class="field-help">Electoral layers mix boundary vintages. <a href="https://yashveeeeeeer.github.io/india-geodata/electoral/">Choose a version to download</a>.</p>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary>Data</summary>
+        <div class="panel-body">
+          <textarea id="paste" aria-label="Paste names and values" placeholder="Name&#9;Value&#10;Kerala&#9;94&#10;Bihar&#9;61" spellcheck="false"></textarea>
+          <label class="file-drop" id="fileDrop">
+            <span class="file-drop-btn">Upload CSV or Excel</span>
+            <span class="file-drop-hint">or drop a data or saved project file here</span>
+            <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm,.ods,.json,text/csv,text/comma-separated-values,text/tab-separated-values,text/plain,application/json,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.oasis.opendocument.spreadsheet">
+          </label>
+          <button class="btn-plain secondary" id="openProject" type="button">Open project</button>
+          <input type="file" id="projectInput" accept=".json,application/json" hidden>
+          <p class="hint">Resume a saved map by opening its .mapmaker.json file. This replaces the current map.</p>
+          <div class="row" id="sourcePick" hidden>
+            <div class="field" id="sheetField" hidden><label for="sheetPick">Sheet</label><select id="sheetPick"></select></div>
+            <div class="field" id="colField" hidden><label for="colPick">Value column</label><select id="colPick"></select></div>
+          </div>
+          <div class="field" id="periodField" hidden><label for="periodPick">Year / period</label><select id="periodPick"></select></div>
+          <div class="btn-row">
+            <button class="btn-plain" id="applyData" type="button">Apply</button>
+            <button class="btn-plain secondary" id="clearData" type="button">Clear</button>
+            <button class="btn-plain secondary" id="regionList" type="button" title="Fill the data in the existing CSV to show it over the map">Template CSV</button>
+          </div>
+          <div class="status" id="matchStatus" role="status"></div>
+          <div class="unmatched" id="unmatched"></div>
+          <details class="sub" id="learnedBox" hidden>
+            <summary>Remembered matches</summary>
+            <div id="learnedList"></div>
+          </details>
+          <details class="sub">
+            <summary id="valuesSummary">Values</summary>
+            <input type="text" id="tableSearch" aria-label="Search regions" placeholder="Search regions">
+            <div class="value-table-wrap"><table class="value-table"><tbody id="valueTable"></tbody></table></div>
+          </details>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary>Analysis</summary>
+        <div class="panel-body">
+          <button class="btn-plain" id="openAnalysis" type="button">Open analysis workbench</button>
+          <p class="hint">Moran's I, LISA cluster maps, hot spots, inequality, convergence, spatial regression and new variables. Shortcut: Ctrl/Cmd + Shift + A.</p>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Colours</summary>
+        <div class="panel-body">
+          <div class="field">
+            <label for="ramp">Palette</label>
+            <select id="ramp">
+              <option value="Blues" selected>Blues</option>
+              <option value="Greens">Greens</option>
+              <option value="Oranges">Oranges</option>
+              <option value="Reds">Reds</option>
+              <option value="Purples">Purples</option>
+              <option value="Greys">Greys</option>
+              <option value="YlOrRd">Yellow to red</option>
+              <option value="YlGnBu">Yellow to blue</option>
+              <option value="Viridis">Viridis</option>
+              <option value="RdBu">Red / blue</option>
+              <option value="RdYlGn">Red / green</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div class="row" id="customColours" hidden>
+            <div class="field"><label for="colourLow">Low</label><input type="color" id="colourLow" value="#f1f1f1"></div>
+            <div class="field"><label for="colourHigh">High</label><input type="color" id="colourHigh" value="#111111"></div>
+          </div>
+          <div class="row" id="customMid" hidden>
+            <label class="check"><input type="checkbox" id="useMid"> Middle colour</label>
+            <div class="field"><label for="colourMid">Middle</label><input type="color" id="colourMid" value="#fbbf24"></div>
+          </div>
+          <label class="check"><input type="checkbox" id="reverse"> Reverse palette</label>
+          <div class="row">
+            <div class="field">
+              <label for="scaleMode">Scale</label>
+              <select id="scaleMode">
+                <option value="quantile" selected>Equal counts</option>
+                <option value="equal">Equal ranges</option>
+                <option value="continuous">Smooth</option>
+              </select>
+            </div>
+            <div class="field" id="bucketsField"><label for="buckets">Groups</label><input type="number" id="buckets" min="2" max="9" value="5"></div>
+          </div>
+          <p class="hint" id="scaleHint"></p>
+          <div class="field">
+            <label for="noData">Regions with no data</label>
+            <select id="noData">
+              <option value="#ffffff">White</option>
+              <option value="#e5e7eb" selected>Grey</option>
+              <option value="#334155">Dark grey</option>
+              <option value="hatch">Hatched</option>
+              <option value="none">Hidden</option>
+            </select>
+          </div>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Borders</summary>
+        <div class="panel-body">
+          <div class="row row-3">
+            <div class="field"><label for="borderColour">Inner</label><input type="color" id="borderColour" value="#333333"></div>
+            <div class="field"><label for="borderStyle">Style</label>
+              <select id="borderStyle"><option value="solid" selected>Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="none">None</option></select>
+            </div>
+            <div class="field"><label for="borderWidth">Width</label><input type="number" id="borderWidth" min="0" max="4" step="0.25" value="0.5"></div>
+          </div>
+          <div class="row row-3">
+            <div class="field"><label for="outlineColour">Outer</label><input type="color" id="outlineColour" value="#333333"></div>
+            <div class="field"><label for="outlineStyle">Style</label>
+              <select id="outlineStyle"><option value="solid" selected>Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="none">None</option></select>
+            </div>
+            <div class="field"><label for="outlineWidth">Width</label><input type="number" id="outlineWidth" min="0" max="6" step="0.25" value="1.25"></div>
+          </div>
+          <p class="hint">Inner lines split regions; outer lines mark state and country edges.</p>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Labels &amp; numbers</summary>
+        <div class="panel-body">
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="showNames"> Names</label>
+            <label class="check"><input type="checkbox" id="showValues"> Values</label>
+          </div>
+          <div class="row">
+            <div class="field"><label for="labelSize">Size</label><input type="number" id="labelSize" min="4" max="40" value="12"></div>
+            <div class="field"><label for="labelColour">Colour</label><input type="color" id="labelColour" value="#111111"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="labelHalo">Text outline</label>
+              <select id="labelHalo"><option value="auto" selected>Same as background</option><option value="custom">Pick a colour</option><option value="none">None</option></select>
+            </div>
+            <div class="field" id="labelHaloField" hidden><label for="labelHaloColour">Outline colour</label><input type="color" id="labelHaloColour" value="#ffffff"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="numberStyle">Number format</label>
+              <select id="numberStyle"><option value="plain">Plain</option><option value="indian" selected>12,34,567</option><option value="lakh">Lakh / Crore</option><option value="metric">K / M / B</option></select>
+            </div>
+            <div class="field"><label for="decimals">Decimals</label><input type="number" id="decimals" min="0" max="6" placeholder="auto"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="prefix">Prefix</label><input type="text" id="prefix" placeholder="₹"></div>
+            <div class="field"><label for="suffix">Suffix</label><input type="text" id="suffix" placeholder="%"></div>
+          </div>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Legend</summary>
+        <div class="panel-body">
+          <label class="check"><input type="checkbox" id="showLegend" checked> Show legend</label>
+          <div class="field"><label for="legendTitle">Title</label><input type="text" id="legendTitle"></div>
+          <div class="row">
+            <div class="field"><label for="legendPos">Position</label>
+              <select id="legendPos"><option value="bl" selected>Bottom left</option><option value="br">Bottom right</option><option value="tl">Top left</option><option value="tr">Top right</option></select>
+            </div>
+            <div class="field"><label for="legendSize">Size</label><input type="number" id="legendSize" min="6" max="40" value="16"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="legendLayout">Layout</label>
+              <select id="legendLayout"><option value="vertical" selected>Vertical list</option><option value="horizontal">Horizontal row</option></select>
+            </div>
+            <label class="check"><input type="checkbox" id="legendBox"> Box around legend</label>
+          </div>
+          <div class="field"><label for="textColour">Legend and arrow colour</label><input type="color" id="textColour" value="#111111"></div>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Title &amp; text</summary>
+        <div class="panel-body">
+          <div class="btn-row">
+            <button class="btn-plain secondary" data-add="title" type="button">+ Title</button>
+            <button class="btn-plain secondary" data-add="subtitle" type="button">+ Subtitle</button>
+            <button class="btn-plain secondary" data-add="text" type="button">+ Text</button>
+            <button class="btn-plain secondary" data-add="source" type="button">+ Source</button>
+          </div>
+          <div id="assetList"></div>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Canvas</summary>
+        <div class="panel-body">
+          <div class="row">
+            <div class="field"><label for="canvas">Size</label>
+              <select id="canvas">
+                <option value="1000x1000" selected>Square</option>
+                <option value="1200x900">4 : 3</option>
+                <option value="1600x900">16 : 9</option>
+                <option value="900x1200">3 : 4</option>
+                <option value="1000x1414">A4 portrait</option>
+                <option value="1414x1000">A4 landscape</option>
+              </select>
+            </div>
+            <div class="field"><label for="background">Background</label>
+              <select id="background"><option value="#ffffff" selected>White</option><option value="transparent">Transparent</option><option value="#0f172a">Dark</option></select>
+            </div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="frameStyle">Frame</label>
+              <select id="frameStyle">
+                <option value="none" selected>None</option>
+                <option value="thin">Thin line</option>
+                <option value="thick">Thick line</option>
+                <option value="double">Double line</option>
+                <option value="inset">Inset line</option>
+                <option value="rounded">Rounded</option>
+              </select>
+            </div>
+            <div class="field"><label for="frameColour">Frame colour</label><input type="color" id="frameColour" value="#111111"></div>
+          </div>
+          <div class="field">
+            <label for="mapZoom">Map zoom</label>
+            <div class="zoom-row">
+              <button class="btn-plain secondary icon-btn" id="zoomOut" type="button" aria-label="Zoom out"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+              <input type="range" id="mapZoom" min="50" max="400" step="5" value="100">
+              <button class="btn-plain secondary icon-btn" id="zoomIn" type="button" aria-label="Zoom in"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+              <span class="zoom-value" id="zoomValue">100%</span>
+              <button class="btn-plain secondary" id="zoomReset" type="button">Fit</button>
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" id="northArrow"> North arrow</label>
+          <div class="row" id="northField" hidden>
+            <div class="field"><label for="northPos">Arrow position</label>
+              <select id="northPos"><option value="tr" selected>Top right</option><option value="tl">Top left</option><option value="br">Bottom right</option><option value="bl">Bottom left</option></select>
+            </div>
+            <div class="field"><label for="northSize">Arrow size</label><input type="number" id="northSize" min="20" max="200" value="60"></div>
+          </div>
+          <div class="row" id="northField2" hidden>
+            <div class="field"><label for="northStyle">Arrow style</label>
+              <select id="northStyle"><option value="classic" selected>Classic</option><option value="simple">Simple arrow</option><option value="compass">Compass rose</option></select>
+            </div>
+            <div class="field"><label for="northRotation">Rotate (deg)</label><input type="number" id="northRotation" min="-180" max="180" step="5" value="0"></div>
+          </div>
+          <div class="btn-row"><button class="btn-plain secondary" id="resetLayout" type="button">Reset positions</button><button class="btn-plain secondary" id="startOver" type="button">Start over</button></div>
+          <p class="hint">Ctrl/Cmd + scroll or pinch to zoom the map, drag to move it. Drag text, legend or arrow to place them.</p>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary>Export</summary>
+        <div class="panel-body">
+          <div class="btn-row" id="exportRow">
+            <button class="btn-plain" data-export="png" data-scale="2" type="button" title="2000 px wide image">PNG</button>
+            <button class="btn-plain secondary" data-export="png" data-scale="4" type="button" title="4000 px wide image">PNG large</button>
+            <button class="btn-plain secondary" data-export="svg" type="button">SVG</button>
+            <button class="btn-plain secondary" data-export="pdf" type="button">PDF</button>
+            <button class="btn-plain secondary" data-export="copy" id="copyImage" type="button" hidden>Copy image</button>
+            <button class="btn-plain secondary" data-export="project" type="button" title="Save your map as a .mapmaker.json file; resume it with Open project">Save project</button>
+          </div>
+          <p class="hint" id="saveNote" hidden>Saved on this computer</p>
+          <div class="field"><span class="field-label">Many maps at once</span></div>
+          <div class="row row-3">
+            <div class="field"><label for="batchBy">One per</label><select id="batchBy"><option value="state">State</option><option value="period">Year</option></select></div>
+            <div class="field"><label for="batchLayout">As</label><select id="batchLayout"><option value="zip">ZIP of files</option><option value="grid">One grid</option></select></div>
+            <div class="field"><label for="batchFormat">Format</label><select id="batchFormat"><option value="png">PNG</option><option value="svg">SVG</option></select></div>
+          </div>
+          <button class="btn-plain secondary" id="batchExport" type="button">Export set</button>
+          <p class="hint" id="batchStatus" role="status">All maps share one colour scale. Text may use {area}, {period} and {variable}.</p>
+          <p class="hint"><a id="reportLink" href="https://github.com/yashveeeeeeer/india-geodata/issues/new" target="_blank" rel="noopener">Report a problem</a></p>
+        </div>
+      </details>
+
+    </aside>
+
+    <section class="maps-stage">
+      <div class="stage-frame"><div class="stage-loading" id="stageLoading" hidden></div><div id="stage"></div><div class="overlay-bar" id="overlayBar" hidden><span id="overlayText"></span><button type="button" class="btn-plain secondary" id="clearOverlay">Back to data map</button></div><button type="button" class="unmatched-badge" id="unmatchedBadge" hidden></button><div class="sel-tools" id="selTools" hidden><button type="button" id="selDelete" aria-label="Remove selected item" title="Remove"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div></div>
+    </section>
+
+  </div>
+</div>
+
+<div class="map-tip" id="mapTip"></div>
+
+<dialog class="bench" id="bench" aria-labelledby="benchTitle">
+  <div class="bench-head">
+    <div><h2 id="benchTitle">Analysis workbench</h2><p class="hint" id="benchScope"></p></div>
+    <button type="button" class="btn-plain secondary" id="benchClose">Close</button>
+  </div>
+  <div class="bench-tabs" id="benchTabs" role="tablist"></div>
+  <div class="bench-body">
+    <form class="bench-form" id="benchForm"></form>
+    <div class="bench-out" id="benchOut" aria-live="polite"></div>
+  </div>
+</dialog>
+
+</main>
+
+<script src="vendor/d3.min.js"></script>
+<script src="vendor/topojson-client.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="js/maps-core.js"></script>
+<script src="js/stats-core.js"></script>
+<script src="js/regions.js"></script>
+<script src="js/maps.js"></script>
+<script src="js/analysis.js"></script>
+<script src="js/desktop.js"></script>
+</body>
+</html>

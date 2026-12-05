@@ -1,0 +1,64 @@
+{
+  "name": "india-map-studio",
+  "productName": "India Map Studio",
+  "version": "2.0.0",
+  "description": "Offline desktop app for mapping and spatial analysis of India by state, district, block or constituency.",
+  "main": "main.js",
+  "license": "CC-BY-4.0",
+  "private": true,
+  "scripts": {
+    "postinstall": "node scripts/prepare-vendor.js",
+    "prepare-vendor": "node scripts/prepare-vendor.js",
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "d3": "7.9.0",
+    "electron": "^39.2.1",
+    "electron-builder": "^26.0.0",
+    "jspdf": "2.5.1",
+    "topojson-client": "3.1.0"
+  },
+  "build": {
+    "appId": "io.github.indiamapstudio",
+    "productName": "India Map Studio",
+    "files": [
+      "main.js",
+      "renderer/**/*",
+      "NOTICE.md",
+      "UPSTREAM-LICENSE.txt"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.graphics-design"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Graphics"
+    },
+    "nsis": {
+      "artifactName": "India-Map-Studio-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "India-Map-Studio-Portable-${version}.${ext}"
+    }
+  }
+}
