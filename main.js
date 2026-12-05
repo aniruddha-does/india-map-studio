@@ -61,6 +61,10 @@ function buildMenu() {
     },
     { role: 'editMenu' },
     {
+      label: 'Analysis',
+      submenu: [{ label: 'Open analysis workbench', accelerator: 'CmdOrCtrl+Shift+A', click: () => clickInPage('#openAnalysis') }]
+    },
+    {
       label: 'View',
       submenu: [
         { role: 'resetZoom', label: 'Actual size (interface)' },
@@ -86,7 +90,7 @@ function buildMenu() {
               title: 'About India Map Studio',
               message: 'India Map Studio ' + app.getVersion(),
               detail:
-                'Colour maps of India from a spreadsheet, fully offline.\n\n' +
+                'Maps and spatial analysis of India from a spreadsheet, fully offline.\n\n' +
                 'Map Maker code and boundary data: India Geodata by Yashveer Singh, CC BY 4.0 ' +
                 '(' + DATA_URL + '). Changes were made for this desktop app; see NOTICE.md.\n\n' +
                 'Boundary sources vary by layer (LGD, Survey of India, DataMeet and others). ' +

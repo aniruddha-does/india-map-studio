@@ -1,5 +1,6 @@
 /* India Map Studio: based on the India Geodata Map Maker (CC BY 4.0, https://github.com/yashveeeeeeer/india-geodata).
  * Changes from upstream: custom gradient middle colour, legend layout and box, north arrow styles and rotation.
+ * Also: several states/districts at once, multi-variable and multi-period data, analysis layers, batch export.
  * See NOTICE.md. */
 (function () {
   'use strict';
@@ -50,7 +51,7 @@
   function $(id) { return document.getElementById(id); }
 
   var ui = {
-    regionState: $('regionState'), regionDistrict: $('regionDistrict'), districtField: $('districtField'), level: $('level'),
+    districtField: $('districtField'), level: $('level'), periodPick: $('periodPick'), periodField: $('periodField'), overlayBar: $('overlayBar'), overlayText: $('overlayText'),
     paste: $('paste'), fileInput: $('fileInput'), fileDrop: $('fileDrop'),
     applyData: $('applyData'), clearData: $('clearData'),
     matchStatus: $('matchStatus'), unmatched: $('unmatched'), tableSearch: $('tableSearch'), valueTable: $('valueTable'),
@@ -121,7 +122,15 @@
   var layers = {};                       // level -> { topo, object, features }
   var values = levelMap(function () { return {}; });            // level -> id -> value
   var valueHeaders = levelMap('');
-  var region = { state: '', district: '' };
+  var region = { states: [], districts: [] };   // LGD codes; empty means all
+  var tables = levelMap(null);           // level -> { cols, periodName, periods, data: { period: { id: [numbers] } } }
+  var derived = levelMap(function () { return []; });           // level -> [{ name, op, a, b, k }]
+  var mapColumn = levelMap('');          // level -> name of the column colouring the map
+  var manualEdits = levelMap(function () { return {}; });       // level -> id -> value typed in the Values table
+  var period = '';                       // chosen period for long-format (panel) data
+  var overlay = null;                    // analysis layer: { level, title, vals, order, colours }
+  var fixedScale = null;                 // shared colour scale during batch export
+  var statePicker = null, districtPicker = null;
   var current = { level: 'districts', features: [], object: null, topo: null };
   var lastMatch = null;
   var pendingFixes = [];                 // rows the user can match by hand: { name, value, kind, cands, count }
@@ -158,6 +167,9 @@
       .finally(function () { ui.stage.classList.remove('loading'); if (--loadsInFlight <= 0) { loadsInFlight = 0; ui.stageLoading.hidden = true; } });
   }
 
+  function selected(list, code) { return !list.length || list.indexOf(String(code)) !== -1; }
+  function regionKey() { return region.states.join(',') + '/' + region.districts.join(','); }
+
   function filterFeatures(layer, level) {
     var feats = layer.features;
     var geoms = layer.object.geometries;
@@ -166,13 +178,11 @@
     feats.forEach(function (f, i) {
       var p = f.properties;
       if (level === 'states') {
-        if (region.state && String(p.lgd) !== region.state) return;
+        if (!selected(region.states, p.lgd)) return;
       } else {
-        if (region.state && String(p.state_lgd) !== region.state) return;
-        if (region.district) {
-          if (level === 'districts' && String(p.lgd) !== region.district) return;
-          if (hasDistrictParent(level) && String(p.dist_lgd) !== region.district) return;
-        }
+        if (!selected(region.states, p.state_lgd)) return;
+        if (level === 'districts' && !selected(region.districts, p.lgd)) return;
+        if (hasDistrictParent(level) && !selected(region.districts, p.dist_lgd)) return;
       }
       keep.push(f);
       keepGeoms.push(geoms[i]);
@@ -189,6 +199,7 @@
       var sub = filterFeatures(layer, level);
       current = { level: level, features: sub.features, object: sub.object, topo: layer.topo };
       allOptsCache = null;
+      overlay = null;
       if (labelSizeAuto) ui.labelSize.value = suggestedLabelSize(sub.features.length);
       pendingFixes = []; assumed = []; lastMatch = null; reportMatch();
       buildTable();
@@ -196,47 +207,90 @@
       save();
       // data typed for another level is matched again here, so switching levels keeps the map coloured
       if (!Object.keys(values[level]).length && ui.paste.value.trim() && !suppressRematch) applyRows(parseText(ui.paste.value), true);
+      notify();
     }).catch(function (err) {
       setStatus('Could not load boundaries: ' + err.message);
     });
   }
   var suppressRematch = false;
 
-  function fillSelect(sel, opts, firstLabel) {
-    sel.innerHTML = '<option value="">' + firstLabel + '</option>';
-    opts.sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (o) {
-      var el = document.createElement('option');
-      el.value = o.lgd; el.textContent = o.name;
-      sel.appendChild(el);
+  function matchPlace(text, items) {
+    var k = compact(text);
+    k = ALIASES[k] || k;
+    var hits = items.filter(function (i) { return compact(i.name) === k; });
+    if (!hits.length) hits = items.filter(function (i) { return compact(i.name).indexOf(k) === 0; });
+    if (!hits.length && k.length >= 5) hits = items.filter(function (i) { return levenshtein(compact(i.name), k) <= 2; });
+    return hits.length === 1 ? hits[0].id : null;
+  }
+
+  function buildPickers() {
+    statePicker = window.IGDPicker.create($('statePick'), {
+      allLabel: 'All India', noun: 'states', example: 'Andhra, Telangana', presets: true, match: matchPlace,
+      onChange: function (ids) {
+        var single = ids.length === 1 && !region.states.length;
+        region.states = ids;
+        if (single && ui.level.value === 'states') ui.level.value = 'districts';
+        Promise.resolve(populateDistricts()).then(regionChanged).catch(function (err) { setStatus('Could not load boundaries: ' + err.message); });
+      }
+    });
+    districtPicker = window.IGDPicker.create($('districtPick'), {
+      allLabel: 'All districts', noun: 'districts', example: 'Guntur, Krishna', match: matchPlace,
+      onChange: function (ids) {
+        region.districts = ids;
+        if (ids.length && !usesDistricts(ui.level.value)) ui.level.value = 'subdistricts';
+        regionChanged();
+      }
     });
   }
 
+  // New selection: redraw, then match the data again so newly added areas are coloured.
+  function regionChanged() {
+    view = { k: 1, dx: 0, dy: 0 }; setZoom(1, true);
+    offsets = {};
+    return refresh().then(rematch);
+  }
+  function rematch() {
+    if (!ui.paste.value.trim()) { notify(); return; }
+    var level = current.level, edits = manualEdits[level];
+    applyRows(parseText(ui.paste.value), true);
+    Object.keys(edits).forEach(function (id) { if (edits[id] == null) delete values[level][id]; else values[level][id] = edits[id]; });
+    buildTable(); render(); save();
+  }
+
   function populateStates(layer) {
-    fillSelect(ui.regionState, layer.features.map(function (f) { return { lgd: String(f.properties.lgd), name: f.properties.name }; }), 'India');
+    statePicker.setItems(layer.features.map(function (f) { return { id: String(f.properties.lgd), name: f.properties.name }; }));
   }
 
   function populateDistricts() {
-    if (!region.state) { fillSelect(ui.regionDistrict, [], 'All districts'); ui.districtField.hidden = true; return; }
+    ui.districtField.hidden = !region.states.length || !usesDistricts(ui.level.value);
+    if (!region.states.length) { region.districts = []; districtPicker.setItems([]); return; }
     return loadLayer('districts').then(function (layer) {
-      var opts = layer.features.filter(function (f) { return String(f.properties.state_lgd) === region.state; })
-        .map(function (f) { return { lgd: String(f.properties.lgd), name: f.properties.name }; });
-      fillSelect(ui.regionDistrict, opts, 'All districts');
-      ui.regionDistrict.value = region.district;
-      if (ui.regionDistrict.value !== region.district) { region.district = ''; }
-      ui.districtField.hidden = !usesDistricts(ui.level.value);
+      var many = region.states.length > 1;
+      districtPicker.setItems(layer.features.filter(function (f) { return region.states.indexOf(String(f.properties.state_lgd)) !== -1; })
+        .map(function (f) { return { id: String(f.properties.lgd), name: f.properties.name, group: many ? f.properties.state : '' }; }));
+      region.districts = districtPicker.set(region.districts);
     });
   }
 
   function regionLabel() {
-    if (region.district) {
-      var d = ui.regionDistrict.options[ui.regionDistrict.selectedIndex];
-      if (d && d.value) return d.textContent;
-    }
-    if (region.state) {
-      var s = ui.regionState.options[ui.regionState.selectedIndex];
-      if (s && s.value) return s.textContent;
-    }
+    if (region.districts.length) return districtPicker.label();
+    if (region.states.length) return statePicker.label();
     return 'India';
+  }
+
+  // States named anywhere in the pasted data, used by "Select states in my data".
+  function statesInData() {
+    var found = {};
+    var byName = {};
+    ((layers.states && layers.states.features) || []).forEach(function (f) { byName[compact(f.properties.name)] = String(f.properties.lgd); });
+    parseText(ui.paste.value).forEach(function (r) {
+      r.forEach(function (c) {
+        var k = compact(c || '');
+        k = ALIASES[k] || k;
+        if (byName[k]) found[byName[k]] = true;
+      });
+    });
+    return Object.keys(found);
   }
 
   // ---------------------------------------------------------------------------
@@ -259,11 +313,19 @@
       (byName[k] = byName[k] || []).push(f);
       var tk = tokenKey(p.name);
       (byTokens[tk] = byTokens[tk] || []).push(f);
-      byCode[String(p.lgd)] = f;
+      var code = String(p.lgd);
+      byCode[code] = code in byCode ? null : f;             // some codes (placeholders such as 0) are shared by several areas
       byId[f.id] = f;
       if (p.census) byCode[String(p.census).replace(/^0+/, '')] = f;
     });
     return { byName: byName, byCode: byCode, byId: byId, byTokens: byTokens, keys: Object.keys(byName), tokenKeys: Object.keys(byTokens) };
+  }
+
+  // A code column may hold the unique area id written by the template, or an LGD / census code.
+  function byAreaCode(raw, idx) {
+    var code = String(raw || '').trim();
+    if (!/^\d+(-\d+)?$/.test(code)) return null;
+    return idx.byId[code] || idx.byCode[code.replace(/^0+/, '')] || null;
   }
 
   var stateKeys = null;
@@ -294,6 +356,19 @@
       return compact(f.properties.state || '') === h || compact(f.properties.district || '') === h;
     });
     return hits.length === 1 ? hits[0] : null;
+  }
+
+  // A row naming a state that is not on the map must not colour a same-named place in a chosen state.
+  // Andhra Pradesh/Telangana and J&K/Ladakh are treated as compatible because older data predates the splits.
+  var SPLIT_PAIRS = { '28': '36', '36': '28', '1': '37', '37': '1' };
+  function outsideSelection(hint) {
+    if (!hint || !region.states.length || current.level === 'states' || !layers.states) return false;
+    var k = compact(hint);
+    k = ALIASES[k] || k;
+    var f = layers.states.features.filter(function (s) { return compact(s.properties.name) === k; })[0];
+    if (!f) return false;
+    var code = String(f.properties.lgd);
+    return region.states.indexOf(code) === -1 && region.states.indexOf(SPLIT_PAIRS[code]) === -1;
   }
 
   var lastMatchKind = 'exact';           // 'exact' | 'learned' | 'alias' | 'fuzzy' for the most recent matchName()
@@ -334,6 +409,7 @@
       }
     }
     if (!cands) return null;
+    if (outsideSelection(hint)) return null;
     if (cands.length === 1) return cands[0];
     return pickByParent(cands, hint) || { ambiguous: cands };
   }
@@ -386,6 +462,8 @@
 
   function applyRows(rows, fromRefresh) {
     lastRows = rows;
+    overlay = null;
+    if (!fromRefresh) manualEdits[current.level] = {};
     rows = rows.map(function (r) {
       r = r.map(function (c) { return c == null ? '' : String(c).trim(); });
       while (r.length && r[r.length - 1] === '') r.pop();
@@ -428,7 +506,7 @@
     var idx = buildIndex(current.features);
 
     // names from another level: switch the level once, then match there
-    if (!fromRefresh && !region.state) {
+    if (!fromRefresh && !region.states.length) {
       var better = detectLevel(rows, nameCol);
       if (better && better !== current.level) {
         ui.level.value = better;
@@ -452,15 +530,27 @@
     // a template or any sheet with a code column matches by code, which is exact
     var codeCol = -1;
     if (header) header.forEach(function (h, c) { if (/^(lgdcode|lgd|code|regioncode)$/.test(compact(h || '')) && c !== valueCol) codeCol = c; });
+    // long-format data: a year/period column that takes several values
+    var periodCol = -1, periods = [];
+    if (header) header.forEach(function (h, c) {
+      if (periodCol < 0 && c !== nameCol && /^(year|yr|years|period|time|fy|financialyear|month|quarter|round)$/.test(compact(h || ''))) periodCol = c;
+    });
+    if (periodCol >= 0) {
+      periods = Array.from(new Set(rows.map(function (r) { return r[periodCol] || ''; }).filter(Boolean))).sort(function (a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true }); });
+      numericCols = numericCols.filter(function (c) { return c !== periodCol; });
+      if (valueCol === periodCol && numericCols.length) valueCol = numericCols[numericCols.length - 1];
+      if (periods.length < 1) periodCol = -1;
+    }
     var headerValue = header ? (header[valueCol] || '') : '';
     valueHeaders[level] = /^(value|values|val|data|number|numbers|amount|count|figure)$/i.test(headerValue) ? '' : headerValue;
     // codes are not values: keep them out of the column choices
-    var choosable = numericCols.filter(function (c) { return c !== codeCol && !(header && /^(lgdcode|lgd|code|regioncode|censuscode|census)$/.test(compact(header[c] || ''))); });
+    var choosable = numericCols.filter(function (c) { return c !== codeCol && c !== periodCol && !(header && /^(lgdcode|lgd|code|regioncode|censuscode|census)$/.test(compact(header[c] || ''))); });
     if (choosable.indexOf(valueCol) === -1 && choosable.length) { valueCol = valueColOverride >= 0 && choosable.indexOf(valueColOverride) !== -1 ? valueColOverride : choosable[choosable.length - 1]; valueHeaders[level] = header && !/^(value|values|val|data|number|numbers|amount|count|figure)$/i.test(header[valueCol] || '') ? (header[valueCol] || '') : ''; }
     showPickers(choosable, valueCol, header);
 
     // with two or more text columns, work out which one holds the state (or district)
     var pair = textCols.length >= 2 ? textCols.slice(0, 2) : (ncol >= 3 ? [0, 1] : null);
+    if (pair && pair.indexOf(periodCol) !== -1) pair = null;
     if (pair && level !== 'states') {
       var headerHint = header ? pair.filter(function (c) { return /^(state|ut|stateut|st|states|district|dist)$/.test(compact(header[c] || '')); }) : [];
       var otherOf = function (c) { return c === pair[0] ? pair[1] : pair[0]; };
@@ -472,13 +562,19 @@
       }
     }
 
+    var allRows = rows;
+    if (periodCol >= 0) {
+      if (periods.indexOf(period) === -1) period = periods[periods.length - 1];
+      rows = allRows.filter(function (r) { return r[periodCol] === period; });
+    } else period = '';
+    showPeriods(periods);
+
     // Resolve duplicates before replacing any of the existing map values.
     var seenRows = {}, repeated = [];
     rows.forEach(function (r) {
       var nm = r[nameCol] || '';
       if (!nm) return;
-      var f = codeCol >= 0 && digitsOnly(r[codeCol] || '')
-        ? idx.byCode[String(r[codeCol]).replace(/^0+/, '')] : null;
+      var f = codeCol >= 0 ? byAreaCode(r[codeCol], idx) : null;
       if (!f) f = matchName(nm, hintCol >= 0 ? (r[hintCol] || '') : '', idx);
       var key = f && !f.ambiguous ? 'id:' + f.id : 'name:' + compact(nm) + '|' + compact(hintCol >= 0 ? r[hintCol] || '' : '');
       if (seenRows[key] && repeated.indexOf(nm) === -1) repeated.push(nm);
@@ -492,6 +588,30 @@
       return;
     }
 
+    // every numeric column, for every period, kept for the analysis tools
+    var colNames = [];
+    choosable.forEach(function (c) {
+      var base = (header && header[c]) || 'Column ' + (c + 1), name = base, i = 2;
+      while (colNames.indexOf(name) !== -1) name = base + ' (' + (i++) + ')';
+      colNames.push(name);
+    });
+    var table = { cols: colNames, periodName: periodCol >= 0 ? header[periodCol] : '', periods: periodCol >= 0 ? periods : [''], data: {} };
+    function tableRow(r) { return choosable.map(function (c) { var n = isEmptyToken(r[c]) ? NaN : toNumber(r[c]); return isNaN(n) ? null : n; }); }
+    function findRow(r) {
+      var f = codeCol >= 0 ? byAreaCode(r[codeCol], idx) : null;
+      return f || matchName(r[nameCol] || '', hintCol >= 0 ? (r[hintCol] || '') : '', idx);
+    }
+    table.periods.forEach(function (per) {
+      var out = table.data[per] = {};
+      allRows.forEach(function (r) {
+        if (!r[nameCol] || (periodCol >= 0 && r[periodCol] !== per)) return;
+        var f = findRow(r);
+        if (f && !f.ambiguous) out[f.id] = tableRow(r);
+      });
+    });
+    tables[level] = table;
+    mapColumn[level] = choosable.indexOf(valueCol) !== -1 ? colNames[choosable.indexOf(valueCol)] : '';
+
     // a paste replaces the level's data
     var vals = values[level] = {};
     var matched = 0, empty = 0, unmatched = [], ambiguous = [];
@@ -499,20 +619,20 @@
     pendingFixes = [];
     assumed = [];
     function parseValue(raw) { var n = toNumber(raw); return isNaN(n) ? raw : n; }
-    function addFix(nm, raw, kind, cands) {
+    function addFix(nm, raw, kind, cands, row) {
       var key = compact(nm);
       var value = isEmptyToken(raw) ? null : parseValue(raw);
-      pendingFixes.push({ name: nm, key: key, value: value, kind: kind, cands: cands, count: 1 });
+      pendingFixes.push({ name: nm, key: key, value: value, kind: kind, cands: cands, count: 1, row: row ? tableRow(row) : null });
     }
     rows.forEach(function (r) {
       var nm = r[nameCol] || '';
       if (!nm) return;
       var raw = r[valueCol];
       var f = null;
-      if (codeCol >= 0 && digitsOnly(r[codeCol] || '')) { f = idx.byCode[String(r[codeCol]).replace(/^0+/, '')] || null; lastMatchKind = 'exact'; }
+      if (codeCol >= 0) { f = byAreaCode(r[codeCol], idx); lastMatchKind = 'exact'; }
       if (!f) f = matchName(nm, hintCol >= 0 ? (r[hintCol] || '') : '', idx);
-      if (!f) { unmatched.push(nm); addFix(nm, raw, 'unmatched', suggestFeatures(nm, 3)); return; }
-      if (f.ambiguous) { ambiguous.push(nm); addFix(nm, raw, 'ambiguous', f.ambiguous); return; }
+      if (!f) { unmatched.push(nm); addFix(nm, raw, 'unmatched', suggestFeatures(nm, 3), r); return; }
+      if (f.ambiguous) { ambiguous.push(nm); addFix(nm, raw, 'ambiguous', f.ambiguous, r); return; }
       if (isEmptyToken(raw)) { empty++; return; }
       if (/%\s*$/.test(raw)) percentCount++;
       vals[f.id] = parseValue(raw);
@@ -530,6 +650,87 @@
     buildTable();
     render();
     save();
+    notify();
+  }
+
+  function showPeriods(periods) {
+    ui.periodField.hidden = periods.length < 2;
+    ui.periodPick.innerHTML = periods.map(function (p) { return '<option value="' + escapeHtml(p) + '"' + (p === period ? ' selected' : '') + '>' + escapeHtml(p) + '</option>'; }).join('');
+  }
+  ui.periodPick.addEventListener('change', function () {
+    period = ui.periodPick.value;
+    if (ui.paste.value.trim()) applyRows(parseText(ui.paste.value), true);
+  });
+
+  // ---------------------------------------------------------------------------
+  //  Columns: the pasted variables, derived variables and the values on the map
+  // ---------------------------------------------------------------------------
+  var MAP_VALUES = 'Values on the map';
+  function columnNames() {
+    var t = tables[current.level];
+    var names = (t ? t.cols : []).concat(derived[current.level].map(function (d) { return d.name; }));
+    if (Object.keys(values[current.level]).length) names.push(MAP_VALUES);
+    return names;
+  }
+  function numberOnly(o) {
+    var out = {};
+    current.features.forEach(function (f) { var v = o[f.id]; if (typeof v === 'number' && isFinite(v)) out[f.id] = v; });
+    return out;
+  }
+  function column(name, per, depth) {
+    var t = tables[current.level];
+    if (per == null) per = period;
+    if (name === MAP_VALUES) return numberOnly(values[current.level]);
+    var at = t ? t.cols.indexOf(name) : -1;
+    if (at !== -1) {
+      var rows = t.data[per] || t.data[t.periods[t.periods.length - 1]] || {}, o = {};
+      Object.keys(rows).forEach(function (id) { if (rows[id][at] != null) o[id] = rows[id][at]; });
+      return numberOnly(o);
+    }
+    var d = derived[current.level].filter(function (x) { return x.name === name; })[0];
+    if (!d || (depth || 0) > 8) return {};
+    return numberOnly(derive(d, column(d.a, d.perA || per, (depth || 0) + 1), d.b ? column(d.b, d.perB || per, (depth || 0) + 1) : null));
+  }
+  function derive(d, a, b) {
+    var ids = Object.keys(a).filter(function (id) { return !b || b[id] != null; });
+    var out = {}, k = +d.k || 1;
+    var list = ids.map(function (id) { return a[id]; });
+    var total = d3.sum(list), mean = d3.mean(list), sd = d3.deviation(list);
+    var sorted = list.slice().sort(d3.descending);
+    var base = b ? total / d3.sum(ids, function (id) { return b[id]; }) : 0;
+    ids.forEach(function (id) {
+      var x = a[id], y = b ? b[id] : null, v = NaN;
+      if (d.op === 'ratio') v = y ? k * x / y : NaN;
+      else if (d.op === 'sum') v = x + y;
+      else if (d.op === 'diff') v = x - y;
+      else if (d.op === 'growth') v = x ? (y / x - 1) * 100 : NaN;
+      else if (d.op === 'cagr') v = x > 0 && y > 0 ? (Math.pow(y / x, 1 / k) - 1) * 100 : NaN;
+      else if (d.op === 'lq') v = y && base ? (x / y) / base : NaN;
+      else if (d.op === 'log') v = x > 0 ? Math.log(x) : NaN;
+      else if (d.op === 'z') v = sd ? (x - mean) / sd : NaN;
+      else if (d.op === 'share') v = total ? 100 * x / total : NaN;
+      else if (d.op === 'rank') v = sorted.indexOf(x) + 1;
+      out[id] = v;
+    });
+    return out;
+  }
+  function addDerived(def) {
+    var list = derived[current.level];
+    derived[current.level] = list.filter(function (d) { return d.name !== def.name; });
+    derived[current.level].push(def);
+    save();
+  }
+  function removeDerived(name) {
+    derived[current.level] = derived[current.level].filter(function (d) { return d.name !== name; });
+    save();
+  }
+  function useColumn(name) {
+    var o = column(name);
+    values[current.level] = o;
+    valueHeaders[current.level] = name === MAP_VALUES ? valueHeaders[current.level] : name;
+    mapColumn[current.level] = name;
+    overlay = null;
+    buildTable(); render(); save();
   }
 
   function reportMatch() {
@@ -578,7 +779,7 @@
   function featureLabel(f) {
     var p = f.properties;
     var parent = current.level === 'states' ? '' : parentOf(p);
-    return p.name + (parent && !region.state ? ' (' + parent + ')' : '');
+    return p.name + (parent && region.states.length !== 1 ? ' (' + parent + ')' : '');
   }
 
   function renderFixes() {
@@ -638,6 +839,8 @@
       return;
     }
     if (fx.value != null) values[current.level][f.id] = fx.value;
+    var t = tables[current.level];
+    if (t && fx.row && t.data[period]) t.data[period][f.id] = fx.row;
     userAliases[current.level][fx.key] = f.id;   // remembered for next time, including which of two same-named regions
     pendingFixes.splice(+sel.dataset.fix, 1);
     if (lastMatch) {
@@ -674,7 +877,7 @@
     current.features.slice().sort(function (a, b) { return a.properties.name.localeCompare(b.properties.name); }).forEach(function (f) {
       var p = f.properties;
       var v = values[current.level][f.id];
-      rows.push([csvSafe(p.name), csvSafe(current.level === 'states' ? '' : parentOf(p)), p.lgd, v == null ? '' : csvSafe(v)]);
+      rows.push([csvSafe(p.name), csvSafe(current.level === 'states' ? '' : parentOf(p)), f.id, v == null ? '' : csvSafe(v)]);
     });
     download(new Blob(['\ufeff' + d3.csvFormatRows(rows)], { type: 'text/csv;charset=utf-8' }), (regionLabel() + ' ' + current.level).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-template.csv');
   });
@@ -738,7 +941,7 @@
     var vals = values[level];
     var q = compact(ui.tableSearch.value);
     var feats = current.features.slice().sort(function (a, b) { return a.properties.name.localeCompare(b.properties.name); });
-    var showParent = !region.state && level !== 'states';
+    var showParent = region.states.length !== 1 && level !== 'states';
     var html = '';
     feats.forEach(function (f) {
       var p = f.properties;
@@ -764,6 +967,8 @@
     var raw = input.value.trim();
     if (isEmptyToken(raw)) delete vals[input.dataset.id];
     else { var n = toNumber(raw); vals[input.dataset.id] = isNaN(n) ? raw : n; }
+    manualEdits[current.level][input.dataset.id] = vals[input.dataset.id] == null ? null : vals[input.dataset.id];
+    overlay = null;
     render();
     save();
   });
@@ -898,8 +1103,8 @@
 
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
 
-  function buildScale(vals) {
-    var entries = current.features.map(function (f) { return vals[f.id]; }).filter(function (v) { return v != null && v !== ''; });
+  function buildScale(vals, features) {
+    var entries = (features || current.features).map(function (f) { return vals[f.id]; }).filter(function (v) { return v != null && v !== ''; });
     if (!entries.length) return null;
     var nums = entries.filter(isNum);
     var interp = interpolator();
@@ -1034,12 +1239,26 @@
   }
 
   function cachedMesh(key, object, filter) {
-    var k = current.level + '|' + region.state + '|' + region.district + '|' + key + '|' + object.geometries.length;
+    var k = current.level + '|' + regionKey() + '|' + key + '|' + object.geometries.length;
     if (!meshCache[k]) {
       if (Object.keys(meshCache).length > 40) meshCache = {};
       meshCache[k] = topojson.mesh(current.topo, object, filter);
     }
     return meshCache[k];
+  }
+
+  function overlayScale(o) {
+    return {
+      type: 'categorical',
+      has: function (v) { return v != null && v !== ''; },
+      scale: function (v) { return o.colours[v] || null; },
+      items: o.order.map(function (c) { return { label: c + (o.counts && o.counts[c] != null ? ' (' + o.counts[c] + ')' : ''), colour: o.colours[c] }; })
+    };
+  }
+
+  function placeholders(text) {
+    return String(text).replace(/\{area\}/gi, regionLabel()).replace(/\{period\}/gi, period || '')
+      .replace(/\{variable\}/gi, mapColumn[current.level] && mapColumn[current.level] !== MAP_VALUES ? mapColumn[current.level] : valueHeaders[current.level] || '');
   }
 
   var BAND_ORDER = { title: 0, subtitle: 1, text: 2, source: 3 };
@@ -1065,8 +1284,11 @@
     var pad = Math.round(W * 0.03);
     var textColour = ui.textColour.value;
     var bg = ui.background.value;
-    var vals = values[current.level];
-    var colour = buildScale(vals);
+    var showing = overlay && overlay.level === current.level ? overlay : null;
+    var vals = showing ? showing.vals : values[current.level];
+    var colour = showing ? overlayScale(showing) : fixedScale || buildScale(vals);
+    ui.overlayBar.hidden = !showing;
+    if (showing) ui.overlayText.textContent = 'Showing: ' + showing.title;
     var noData = ui.noData.value;
     var has = colour ? colour.has : function () { return false; };
 
@@ -1094,7 +1316,7 @@
     var topAssets = bandAssets.filter(function (a) { return a.pos[0] === 't'; }).sort(function (a, b) { return BAND_ORDER[a.kind] - BAND_ORDER[b.kind]; });
     var bottomAssets = bandAssets.filter(function (a) { return a.pos[0] === 'b'; }).sort(function (a, b) { return BAND_ORDER[a.kind] - BAND_ORDER[b.kind]; });
     var lineH = 1.25;
-    function assetLines(a, maxWidth) { return wrapText(a.text, a.size, a.font, a.weight, maxWidth); }
+    function assetLines(a, maxWidth) { return wrapText(placeholders(a.text), a.size, a.font, a.weight, maxWidth); }
     function assetHeight(a) { return assetLines(a, W - 2 * pad).length * a.size * lineH + a.size * 0.1; }
     function textNode(g, a, x, firstBaseline, anchor, maxWidth) {
       var t = g.append('text').attr('x', x).attr('y', firstBaseline).attr('text-anchor', anchor)
@@ -1247,7 +1469,7 @@
 
     var arrow = ui.northArrow.checked ? drawNorthArrow(overG, textColour) : null;
     var showLegend = ui.showLegend.checked && colour && drawFeats.length > 1;
-    var legend = showLegend ? drawLegend(overG, colour, textColour, vals) : null;
+    var legend = showLegend ? drawLegend(overG, colour, textColour, vals, showing && showing.title) : null;
     if (arrow) place('north', arrow, ui.northPos.value);
     if (legend) place('legend', legend, ui.legendPos.value);
     noteGroups.forEach(function (n) { place('asset-' + n.asset.id, n.sel, n.asset.pos); });
@@ -1297,10 +1519,10 @@
         .attr('fill', 'none').attr('stroke', oc).attr('stroke-width', width).attr('stroke-linejoin', 'round')
         .attr('stroke-dasharray', outlineDash).attr('stroke-linecap', ui.outlineStyle.value === 'dotted' ? 'round' : null);
     }
-    if (hasDistrictParent() && !region.district) {
+    if (hasDistrictParent() && region.districts.length !== 1) {
       outline('district', function (a, b) { return a !== b && a.properties.dist_lgd !== b.properties.dist_lgd; }, ow * 0.5);
     }
-    if (current.level !== 'states' && !region.state) {
+    if (current.level !== 'states' && region.states.length !== 1) {
       outline('state', function (a, b) { return a !== b && a.properties.state_lgd !== b.properties.state_lgd; }, ow * 0.8);
     }
     outline('outer', function (a, b) { return a === b; }, ow);
@@ -1502,10 +1724,10 @@
   }
 
   // Legend: built at the origin; render() positions it.
-  function drawLegend(parent, colour, textColour, vals) {
+  function drawLegend(parent, colour, textColour, vals, heading) {
     var fs = +ui.legendSize.value;
     var sw = fs * 1.3, gap = fs * 0.35;
-    var title = ui.legendTitle.value || valueHeaders[current.level] || '';
+    var title = heading || ui.legendTitle.value || valueHeaders[current.level] || '';
     var lg = parent.append('g').attr('font-size', fs).attr('fill', textColour);
     var y = 0;
     if (title) { lg.append('text').attr('x', 0).attr('y', fs).attr('font-weight', 600).text(title); y = fs * 1.6; }
@@ -1679,10 +1901,10 @@
     setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 60000);
   }
 
-  function rasterize(scale) {
+  function rasterize(scale, text, width, height) {
     return new Promise(function (resolve, reject) {
-      var W = +svgNode.getAttribute('width'), H = +svgNode.getAttribute('height');
-      var url = URL.createObjectURL(new Blob([svgString()], { type: 'image/svg+xml;charset=utf-8' }));
+      var W = width || +svgNode.getAttribute('width'), H = height || +svgNode.getAttribute('height');
+      var url = URL.createObjectURL(new Blob([text || svgString()], { type: 'image/svg+xml;charset=utf-8' }));
       var img = new Image();
       img.onload = function () {
         var c = document.createElement('canvas');
@@ -1749,8 +1971,8 @@
   function projectData() {
     var settings = {};
     SETTING_IDS.forEach(function (id) { var el = ui[id]; settings[id] = el.type === 'checkbox' ? el.checked : el.value; });
-    return { app: 'india-map-maker', version: 1, savedAt: new Date().toISOString(),
-      settings: settings, region: region, values: values, valueHeaders: valueHeaders, offsets: offsets,
+    return { app: 'india-map-maker', version: 2, savedAt: new Date().toISOString(),
+      settings: settings, region: region, tables: tables, derived: derived, mapColumn: mapColumn, period: period, values: values, valueHeaders: valueHeaders, offsets: offsets,
       assets: assets, assetSeq: assetSeq, autoSuffix: autoSuffix, paste: ui.paste.value, userAliases: userAliases, labelSizeAuto: labelSizeAuto };
   }
   function exportProject() {
@@ -1796,6 +2018,156 @@
   });
 
   // ---------------------------------------------------------------------------
+  //  Batch export: one map per state or per period, on a shared colour scale
+  // ---------------------------------------------------------------------------
+  var CRC = (function () { var t = []; for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(bytes) { var c = 0xffffffff; for (var i = 0; i < bytes.length; i++) c = CRC[(c ^ bytes[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+  // A minimal ZIP (stored, no compression) so a batch needs only one Save dialog.
+  function zip(files) {
+    var enc = new TextEncoder(), parts = [], directory = [], offset = 0;
+    function head(sig, fields) {
+      var size = 4 + fields.reduce(function (s, f) { return s + f[0]; }, 0), b = new DataView(new ArrayBuffer(size)), at = 4;
+      b.setUint32(0, sig, true);
+      fields.forEach(function (f) { if (f[0] === 2) b.setUint16(at, f[1], true); else b.setUint32(at, f[1], true); at += f[0]; });
+      return new Uint8Array(b.buffer);
+    }
+    files.forEach(function (file) {
+      var name = enc.encode(file.name), data = file.data, crc = crc32(data);
+      var common = [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, 0x21], [4, crc], [4, data.length], [4, data.length], [2, name.length], [2, 0]];
+      var local = head(0x04034b50, common);
+      parts.push(local, name, data);
+      directory.push(head(0x02014b50, [[2, 20]].concat(common, [[2, 0], [2, 0], [2, 0], [4, 0], [4, offset]])), name);
+      offset += local.length + name.length + data.length;
+    });
+    var dirSize = directory.reduce(function (s, p) { return s + p.length; }, 0);
+    var end = head(0x06054b50, [[2, 0], [2, 0], [2, files.length], [2, files.length], [4, dirSize], [4, offset], [2, 0]]);
+    return new Blob(parts.concat(directory, [end]), { type: 'application/zip' });
+  }
+
+  function fileSafe(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'map'; }
+
+  // Draw each frame in turn and return [{ name, svg, width, height }]; the map on screen is restored afterwards.
+  function batchFrames(by) {
+    var level = current.level;
+    var keep = { current: current, states: region.states, districts: region.districts, offsets: offsets, view: view, period: period, vals: values[level], assets: assets };
+    var showing = overlay && overlay.level === level ? overlay : null;
+    var frames = [], jobs = [];
+    var table = tables[level];
+    if (by === 'period') {
+      if (!table || table.periods.filter(Boolean).length < 2) throw new Error('Your data needs a year or period column with at least two periods.');
+      if (showing) throw new Error('Go back to the data map before exporting one map per period.');
+      var col = mapColumn[level];
+      if (!col || col === MAP_VALUES) throw new Error('Apply your data again so the mapped column is known.');
+      var pooled = {}, poolFeatures = [];
+      table.periods.forEach(function (per) {
+        var v = column(col, per);
+        jobs.push({ label: per, period: per, vals: v });
+        current.features.forEach(function (f) { if (v[f.id] != null) { var id = f.id + '@' + per; pooled[id] = v[f.id]; poolFeatures.push({ id: id }); } });
+      });
+      fixedScale = buildScale(pooled, poolFeatures);
+    } else {
+      var key = level === 'states' ? 'lgd' : 'state_lgd';
+      var groups = {};
+      current.features.forEach(function (f, i) { var c = String(f.properties[key]); (groups[c] = groups[c] || []).push(i); });
+      if (Object.keys(groups).length < 2) throw new Error('Select at least two states (or All India) to make one map per state.');
+      Object.keys(groups).forEach(function (c) {
+        var features = groups[c].map(function (i) { return keep.current.features[i]; });
+        jobs.push({
+          label: level === 'states' ? features[0].properties.name : features[0].properties.state, state: c,
+          current: { level: level, topo: keep.current.topo, features: features, object: { type: 'GeometryCollection', geometries: groups[c].map(function (i) { return keep.current.object.geometries[i]; }) } }
+        });
+      });
+      jobs.sort(function (a, b) { return a.label.localeCompare(b.label); });
+      fixedScale = showing ? null : buildScale(values[level]);
+    }
+    try {
+      if (!assets.some(function (a) { return a.kind === 'title' && a.text.trim(); })) {
+        assets = assets.concat([{ id: -1, kind: 'title', text: by === 'period' ? '{area}, {period}' : '{area}', size: 34, weight: 700, font: 'sans', italic: false, pos: 'tl',
+          colour: ui.background.value === '#0f172a' ? '#f1f5f9' : '#111111' }]);
+      }
+      jobs.forEach(function (job) {
+        offsets = {}; view = { k: 1, dx: 0, dy: 0 };
+        if (job.current) { current = job.current; region.states = [job.state]; region.districts = []; statePicker.set(region.states); districtPicker.set([]); }
+        else { period = job.period; values[level] = job.vals; }
+        renderInner();
+        frames.push({ name: fileSafe(job.label), svg: svgString(), width: +svgNode.getAttribute('width'), height: +svgNode.getAttribute('height') });
+      });
+    } finally {
+      fixedScale = null;
+      current = keep.current; region.states = keep.states; region.districts = keep.districts; offsets = keep.offsets; view = keep.view;
+      period = keep.period; values[level] = keep.vals; assets = keep.assets;
+      statePicker.set(region.states); districtPicker.set(region.districts);
+      render();
+    }
+    return frames;
+  }
+
+  function gridSvg(frames) {
+    var cols = Math.ceil(Math.sqrt(frames.length)), rows = Math.ceil(frames.length / cols);
+    var w = frames[0].width, h = frames[0].height;
+    var body = frames.map(function (f, i) {
+      return f.svg.replace(/^<\?xml[^>]*>\s*/, '').replace('<svg', '<svg x="' + (i % cols) * w + '" y="' + Math.floor(i / cols) * h + '"');
+    }).join('');
+    return { svg: '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="' + cols * w + '" height="' + rows * h + '" viewBox="0 0 ' + cols * w + ' ' + rows * h + '">' +
+      (ui.background.value === 'transparent' ? '' : '<rect width="' + cols * w + '" height="' + rows * h + '" fill="' + ui.background.value + '"/>') + body + '</svg>', width: cols * w, height: rows * h };
+  }
+
+  function pngBytes(frame, scale) {
+    var cap = Math.sqrt(64e6 / (frame.width * frame.height));
+    return rasterize(Math.min(scale, cap), frame.svg, frame.width, frame.height).then(function (c) {
+      return new Promise(function (res, rej) { c.toBlob(function (b) { if (!b) return rej(new Error('image too large')); b.arrayBuffer().then(function (a) { res(new Uint8Array(a)); }, rej); }, 'image/png'); });
+    });
+  }
+
+  function exportBatch() {
+    var by = $('batchBy').value, format = $('batchFormat').value, layout = $('batchLayout').value;
+    var note = $('batchStatus');
+    var frames;
+    try { frames = batchFrames(by); }
+    catch (err) { note.textContent = err.message; return; }
+    var base = slug() + '-by-' + by;
+    note.textContent = 'Preparing ' + frames.length + ' maps…';
+    var done = function () { note.textContent = frames.length + ' maps exported.'; };
+    var failed = function (err) { note.textContent = 'Export failed: ' + err.message; };
+    if (layout === 'grid') {
+      var g = gridSvg(frames);
+      if (format === 'svg') { download(new Blob([g.svg], { type: 'image/svg+xml' }), base + '.svg'); done(); }
+      else pngBytes(g, 2).then(function (bytes) { download(new Blob([bytes], { type: 'image/png' }), base + '.png'); done(); }).catch(failed);
+      return;
+    }
+    var files = [], chain = Promise.resolve();
+    frames.forEach(function (f) {
+      chain = chain.then(function () {
+        if (format === 'svg') { files.push({ name: f.name + '.svg', data: new TextEncoder().encode(f.svg) }); return; }
+        return pngBytes(f, 2).then(function (bytes) { files.push({ name: f.name + '.png', data: bytes }); });
+      });
+    });
+    chain.then(function () { download(zip(files), base + '.zip'); done(); }).catch(failed);
+  }
+  $('batchExport').addEventListener('click', exportBatch);
+
+  // ---------------------------------------------------------------------------
+  //  Interface for the analysis workbench (analysis.js)
+  // ---------------------------------------------------------------------------
+  var listeners = [];
+  function notify() { listeners.forEach(function (fn) { fn(); }); }
+  window.IGDStudio = {
+    context: function () {
+      var level = current.level, t = tables[level];
+      return {
+        level: level, levelLabel: LAYERS[level].label, features: current.features, regionLabel: regionLabel(),
+        period: period, periods: t ? t.periods.filter(Boolean) : [], columns: columnNames(), derived: derived[level].map(function (d) { return d.name; }),
+        mapColumn: mapColumn[level]
+      };
+    },
+    column: column, addDerived: addDerived, removeDerived: removeDerived, useColumn: useColumn, MAP_VALUES: MAP_VALUES,
+    showLayer: function (o) { o.level = current.level; overlay = o; render(); },
+    download: download, slug: slug, escapeHtml: escapeHtml, csvSafe: csvSafe,
+    onChange: function (fn) { listeners.push(fn); },
+    loadSheets: function () { return window.XLSX ? Promise.resolve() : loadScript(XLSX_URL); }
+  };
+
+  // ---------------------------------------------------------------------------
   //  Persistence
   // ---------------------------------------------------------------------------
   var saveTimer = null, saveFailed = false, projectOpening = false;
@@ -1808,7 +2180,8 @@
       SETTING_IDS.forEach(function (id) { var el = ui[id]; settings[id] = el.type === 'checkbox' ? el.checked : el.value; });
       try {
         localStorage.setItem(STORE_KEY, JSON.stringify({
-          settings: settings, region: region, values: values, valueHeaders: valueHeaders, offsets: offsets,
+          settings: settings, region: region, tables: tables, derived: derived, mapColumn: mapColumn, period: period,
+          values: values, valueHeaders: valueHeaders, offsets: offsets,
           assets: assets, assetSeq: assetSeq, autoSuffix: autoSuffix, paste: ui.paste.value.length < 500000 ? ui.paste.value : '',
           userAliases: userAliases, labelSizeAuto: labelSizeAuto
         }));
@@ -1839,7 +2212,19 @@
         var v = data.values && data.values[lv];
         if (v && typeof v === 'object' && !Array.isArray(v)) values[lv] = v;
       });
-      if (data.region && typeof data.region === 'object') region = { state: String(data.region.state || ''), district: String(data.region.district || '') };
+      if (data.region && typeof data.region === 'object') {
+        // older projects stored a single state and district as strings
+        var asList = function (many, one) { return Array.isArray(many) ? many.map(String) : one ? [String(one)] : []; };
+        region = { states: asList(data.region.states, data.region.state), districts: asList(data.region.districts, data.region.district) };
+      }
+      LEVEL_KEYS.forEach(function (lv) {
+        var t = data.tables && data.tables[lv];
+        if (t && Array.isArray(t.cols) && Array.isArray(t.periods) && t.data && typeof t.data === 'object') tables[lv] = t;
+        var d = data.derived && data.derived[lv];
+        if (Array.isArray(d)) derived[lv] = d.filter(function (x) { return x && typeof x.name === 'string' && typeof x.op === 'string' && typeof x.a === 'string'; });
+        if (data.mapColumn && typeof data.mapColumn[lv] === 'string') mapColumn[lv] = data.mapColumn[lv];
+      });
+      if (typeof data.period === 'string') period = data.period;
       LEVEL_KEYS.forEach(function (lv) { if (data.valueHeaders && typeof data.valueHeaders[lv] === 'string') valueHeaders[lv] = data.valueHeaders[lv]; });
       offsets = {};
       Object.keys(data.offsets || {}).forEach(function (k) {
@@ -1876,22 +2261,16 @@
   // ---------------------------------------------------------------------------
   //  Events
   // ---------------------------------------------------------------------------
-  ui.regionState.addEventListener('change', function () {
-    region.state = ui.regionState.value;
-    region.district = '';
-    if (region.state && ui.level.value === 'states') ui.level.value = 'districts';
-    view = { k: 1, dx: 0, dy: 0 }; setZoom(1, true);
-    Promise.resolve(populateDistricts()).then(refresh).catch(function (err) { setStatus('Could not load boundaries: ' + err.message); });
+  $('statesFromData').addEventListener('click', function () {
+    var found = statesInData();
+    if (!found.length) { setStatus('No state names found in your data. Add a state column, or tick states in the Region panel.'); return; }
+    statePicker.select(found);
   });
-  ui.regionDistrict.addEventListener('change', function () {
-    region.district = ui.regionDistrict.value;
-    if (region.district && !hasDistrictParent(ui.level.value)) ui.level.value = 'subdistricts';
-    view = { k: 1, dx: 0, dy: 0 }; setZoom(1, true);
-    refresh();
-  });
+  $('clearOverlay').addEventListener('click', function () { overlay = null; render(); });
+
   ui.level.addEventListener('change', function () {
-    if (!hasDistrictParent(ui.level.value) && region.district) { region.district = ''; ui.regionDistrict.value = ''; }
-    ui.districtField.hidden = !region.state || !usesDistricts(ui.level.value);
+    if (!usesDistricts(ui.level.value) && region.districts.length) region.districts = districtPicker.set([]);
+    ui.districtField.hidden = !region.states.length || !usesDistricts(ui.level.value);
     view = { k: 1, dx: 0, dy: 0 }; setZoom(1, true);
     refresh();
   });
@@ -1905,7 +2284,8 @@
   var undoSnapshot = null;
   function snapshot() {
     return { level: current.level, values: JSON.parse(JSON.stringify(values)), paste: ui.paste.value, headers: JSON.parse(JSON.stringify(valueHeaders)),
-      assets: JSON.parse(JSON.stringify(assets)), offsets: JSON.parse(JSON.stringify(offsets)) };
+      assets: JSON.parse(JSON.stringify(assets)), offsets: JSON.parse(JSON.stringify(offsets)),
+      tables: JSON.parse(JSON.stringify(tables)), derived: JSON.parse(JSON.stringify(derived)) };
   }
   function offerUndo(label) {
     ui.matchStatus.innerHTML = escapeHtml(label) + ' · <a id="undoClear" role="button" tabindex="0">Undo</a>';
@@ -1913,7 +2293,7 @@
     var undo = function () {
       if (!undoSnapshot) return;
       values = undoSnapshot.values; ui.paste.value = undoSnapshot.paste; valueHeaders = undoSnapshot.headers;
-      assets = undoSnapshot.assets; offsets = undoSnapshot.offsets; undoSnapshot = null;
+      assets = undoSnapshot.assets; offsets = undoSnapshot.offsets; tables = undoSnapshot.tables; derived = undoSnapshot.derived; undoSnapshot = null;
       renderAssetList(); lastMatch = null; reportMatch(); buildTable(); render(); save();
     };
     var a = ui.matchStatus.querySelector('#undoClear');
@@ -1923,6 +2303,7 @@
   ui.clearData.addEventListener('click', function () {
     undoSnapshot = snapshot();
     values[current.level] = {};
+    tables[current.level] = null; derived[current.level] = []; manualEdits[current.level] = {}; mapColumn[current.level] = ''; overlay = null; period = ''; showPeriods([]);
     ui.paste.value = ''; lastMatch = null; valueHeaders[current.level] = ''; pendingFixes = []; assumed = [];
     buildTable(); render(); save();
     renderFixes(); offerUndo('Cleared');
@@ -1930,6 +2311,7 @@
   ui.startOver.addEventListener('click', function () {
     undoSnapshot = snapshot();
     values = levelMap(function () { return {}; }); valueHeaders = levelMap('');
+    tables = levelMap(null); derived = levelMap(function () { return []; }); manualEdits = levelMap(function () { return {}; }); mapColumn = levelMap(''); overlay = null; period = ''; showPeriods([]);
     assets = []; offsets = {}; ui.paste.value = ''; lastMatch = null; pendingFixes = []; assumed = [];
     view = { k: 1, dx: 0, dy: 0 }; setZoom(1, true);
     SETTING_IDS.forEach(function (id) { var el = ui[id]; if (id === 'level') return; var d = el.getAttribute(el.type === 'checkbox' ? 'checked' : 'value'); if (el.tagName === 'SELECT') { el.value = el.querySelector('option[selected]') ? el.querySelector('option[selected]').value : el.options[0].value; } else if (el.type === 'checkbox') { el.checked = el.hasAttribute('checked'); } else { el.value = d == null ? '' : d; } });
@@ -2025,6 +2407,7 @@
   // ---------------------------------------------------------------------------
   //  Boot
   // ---------------------------------------------------------------------------
+  buildPickers();
   restore();
   lastBackground = ui.background.value;
   syncUi();
@@ -2049,8 +2432,10 @@
 
   Promise.all([loadLayer('states'), loadLayer(ui.level.value)]).then(function (res) {
     populateStates(res[0]);
-    ui.regionState.value = region.state;
-    if (ui.regionState.value !== region.state) { region.state = ''; region.district = ''; }
+    region.states = statePicker.set(region.states);
     return populateDistricts();
-  }).then(refresh).catch(function (err) { setStatus('Could not load boundaries: ' + err.message); });
+  }).then(refresh).then(function () {
+    var t = tables[current.level];
+    if (t) showPeriods(t.periods.filter(Boolean));
+  }).catch(function (err) { setStatus('Could not load boundaries: ' + err.message); });
 })();

@@ -1,8 +1,8 @@
 {
   "name": "india-map-studio",
   "productName": "India Map Studio",
-  "version": "1.0.0",
-  "description": "Offline desktop app for colouring maps of India by state, district, block or constituency from a spreadsheet.",
+  "version": "2.0.0",
+  "description": "Offline desktop app for mapping and spatial analysis of India by state, district, block or constituency.",
   "main": "main.js",
   "license": "CC-BY-4.0",
   "private": true,
@@ -13,7 +13,8 @@
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
-    "dist:linux": "electron-builder --linux"
+    "dist:linux": "electron-builder --linux",
+    "test": "node --test"
   },
   "devDependencies": {
     "d3": "7.9.0",
@@ -52,6 +53,12 @@
         "AppImage"
       ],
       "category": "Graphics"
+    },
+    "nsis": {
+      "artifactName": "India-Map-Studio-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "India-Map-Studio-Portable-${version}.${ext}"
     }
   }
 }

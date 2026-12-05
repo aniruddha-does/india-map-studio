@@ -38,3 +38,49 @@ body.desktop { min-height: 100vh; }
   z-index: 1000;
 }
 .studio-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* --- multi-select pickers --------------------------------------------------------------- */
+.desktop .maps-side .panel { flex-shrink: 0; }
+.pick { border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
+.pick > summary { list-style: none; cursor: pointer; padding: 6px 8px; font-size: 0.86rem; min-height: 34px; display: flex; justify-content: space-between; gap: 8px; }
+.pick > summary::-webkit-details-marker { display: none; }
+.pick > summary::after { content: "\25BE"; color: var(--color-muted); }
+.pick-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-top: 1px solid var(--color-border); }
+.pick-list { max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.pick-typed { display: flex; gap: 6px; }
+.pick-typed[hidden] { display: none; }
+.pick-typed input { flex: 1; min-width: 0; }
+
+.overlay-bar { position: absolute; left: 50%; top: 4px; transform: translateX(-50%); white-space: nowrap; z-index: 4; display: flex; gap: 10px; align-items: center; padding: 6px 10px; background: #fff; border: 1px solid var(--color-border); border-radius: 8px; box-shadow: var(--shadow-md); font-size: 0.82rem; max-width: calc(100% - 24px); }
+
+/* --- analysis workbench ----------------------------------------------------------------- */
+.bench { width: min(1120px, 96vw); height: min(820px, 92vh); margin: auto; padding: 0; border: 1px solid var(--color-border); border-radius: 12px; box-shadow: 0 20px 60px rgba(15, 23, 42, 0.35); color: var(--color-text); }
+.bench[open] { display: flex; flex-direction: column; }
+.bench::backdrop { background: rgba(15, 23, 42, 0.4); }
+.bench-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 18px 4px; }
+.bench-head h2 { font-size: 1.1rem; }
+.bench-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 18px 0; border-bottom: 1px solid var(--color-border); }
+.bench-tabs button { padding: 7px 12px; font-size: 0.86rem; border-bottom: 3px solid transparent; color: var(--color-muted); }
+.bench-tabs button[aria-selected="true"] { color: var(--color-text); font-weight: 600; border-bottom-color: var(--color-accent); }
+.bench-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+.bench-form { overflow-y: auto; padding: 14px 18px; border-right: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 10px; }
+.bench-form > * { flex-shrink: 0; }
+.bf { display: flex; flex-direction: column; gap: 3px; font-size: 0.8rem; color: var(--color-muted); }
+.bf select, .bf input { font: inherit; font-size: 0.86rem; color: var(--color-text); padding: 5px 8px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: #fff; width: 100%; }
+.bf-set { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 8px; display: flex; flex-direction: column; gap: 6px; max-height: none; }
+.bf-set legend { font-size: 0.8rem; font-weight: 600; padding: 0 4px; }
+.bench-out { overflow: auto; padding: 14px 18px 24px; display: flex; flex-direction: column; gap: 10px; }
+.bench-out > * { flex-shrink: 0; }
+.bench-out h3 { font-size: 1rem; }
+.bench-out h4 { font-size: 0.86rem; margin: 4px 0; }
+.bt-wrap { overflow-x: auto; }
+.bt { border-collapse: collapse; font-size: 0.8rem; min-width: 55%; font-variant-numeric: tabular-nums; }
+.bt th, .bt td { padding: 4px 10px; border-bottom: 1px solid var(--color-border); text-align: right; white-space: nowrap; }
+.bt th:first-child, .bt td:first-child { text-align: left; }
+.bt th { background: var(--color-bg-light); font-weight: 600; }
+.bt-actions { display: flex; gap: 4px; justify-content: flex-end; }
+.bench-note { font-size: 0.82rem; padding: 6px 10px; background: #fffbeb; border-left: 3px solid var(--color-accent); }
+.bench-error { font-size: 0.86rem; color: #b91c1c; }
+.bench-reading { font-size: 0.88rem; font-weight: 600; }
+.bench-chart svg { max-width: 100%; height: auto; border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
+@media (max-width: 760px) { .bench-body { grid-template-columns: 1fr; overflow-y: auto; } .bench-form, .bench-out { overflow: visible; border-right: 0; } }

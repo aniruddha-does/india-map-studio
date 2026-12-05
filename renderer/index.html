@@ -26,12 +26,11 @@
       <details class="panel" open>
         <summary>Region</summary>
         <div class="panel-body">
-          <div class="row">
-            <div class="field">
-              <label for="regionState">Area</label>
-              <select id="regionState"><option value="">India</option></select>
-            </div>
-            <div class="field">
+          <div class="field">
+              <span class="field-label">States (one or several)</span>
+              <div id="statePick"></div>
+          </div>
+          <div class="field">
               <label for="level">Divide into</label>
               <select id="level">
                 <optgroup label="Administrative">
@@ -45,12 +44,12 @@
                   <option value="assembly">Assembly constituencies</option>
                 </optgroup>
               </select>
-            </div>
           </div>
           <div class="field" id="districtField" hidden>
-            <label for="regionDistrict">District</label>
-            <select id="regionDistrict"><option value="">All districts</option></select>
+            <span class="field-label">Districts (one or several)</span>
+            <div id="districtPick"></div>
           </div>
+          <button class="btn-plain secondary" id="statesFromData" type="button">Select the states named in my data</button>
           <p class="field-help">Electoral layers mix boundary vintages. <a href="https://yashveeeeeeer.github.io/india-geodata/electoral/">Choose a version to download</a>.</p>
         </div>
       </details>
@@ -71,6 +70,7 @@
             <div class="field" id="sheetField" hidden><label for="sheetPick">Sheet</label><select id="sheetPick"></select></div>
             <div class="field" id="colField" hidden><label for="colPick">Value column</label><select id="colPick"></select></div>
           </div>
+          <div class="field" id="periodField" hidden><label for="periodPick">Year / period</label><select id="periodPick"></select></div>
           <div class="btn-row">
             <button class="btn-plain" id="applyData" type="button">Apply</button>
             <button class="btn-plain secondary" id="clearData" type="button">Clear</button>
@@ -87,6 +87,14 @@
             <input type="text" id="tableSearch" aria-label="Search regions" placeholder="Search regions">
             <div class="value-table-wrap"><table class="value-table"><tbody id="valueTable"></tbody></table></div>
           </details>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary>Analysis</summary>
+        <div class="panel-body">
+          <button class="btn-plain" id="openAnalysis" type="button">Open analysis workbench</button>
+          <p class="hint">Moran's I, LISA cluster maps, hot spots, inequality, convergence, spatial regression and new variables. Shortcut: Ctrl/Cmd + Shift + A.</p>
         </div>
       </details>
 
@@ -300,6 +308,14 @@
             <button class="btn-plain secondary" data-export="project" type="button" title="Save your map as a .mapmaker.json file; resume it with Open project">Save project</button>
           </div>
           <p class="hint" id="saveNote" hidden>Saved on this computer</p>
+          <div class="field"><span class="field-label">Many maps at once</span></div>
+          <div class="row row-3">
+            <div class="field"><label for="batchBy">One per</label><select id="batchBy"><option value="state">State</option><option value="period">Year</option></select></div>
+            <div class="field"><label for="batchLayout">As</label><select id="batchLayout"><option value="zip">ZIP of files</option><option value="grid">One grid</option></select></div>
+            <div class="field"><label for="batchFormat">Format</label><select id="batchFormat"><option value="png">PNG</option><option value="svg">SVG</option></select></div>
+          </div>
+          <button class="btn-plain secondary" id="batchExport" type="button">Export set</button>
+          <p class="hint" id="batchStatus" role="status">All maps share one colour scale. Text may use {area}, {period} and {variable}.</p>
           <p class="hint"><a id="reportLink" href="https://github.com/yashveeeeeeer/india-geodata/issues/new" target="_blank" rel="noopener">Report a problem</a></p>
         </div>
       </details>
@@ -307,7 +323,7 @@
     </aside>
 
     <section class="maps-stage">
-      <div class="stage-frame"><div class="stage-loading" id="stageLoading" hidden></div><div id="stage"></div><button type="button" class="unmatched-badge" id="unmatchedBadge" hidden></button><div class="sel-tools" id="selTools" hidden><button type="button" id="selDelete" aria-label="Remove selected item" title="Remove"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div></div>
+      <div class="stage-frame"><div class="stage-loading" id="stageLoading" hidden></div><div id="stage"></div><div class="overlay-bar" id="overlayBar" hidden><span id="overlayText"></span><button type="button" class="btn-plain secondary" id="clearOverlay">Back to data map</button></div><button type="button" class="unmatched-badge" id="unmatchedBadge" hidden></button><div class="sel-tools" id="selTools" hidden><button type="button" id="selDelete" aria-label="Remove selected item" title="Remove"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div></div>
     </section>
 
   </div>
@@ -315,13 +331,28 @@
 
 <div class="map-tip" id="mapTip"></div>
 
+<dialog class="bench" id="bench" aria-labelledby="benchTitle">
+  <div class="bench-head">
+    <div><h2 id="benchTitle">Analysis workbench</h2><p class="hint" id="benchScope"></p></div>
+    <button type="button" class="btn-plain secondary" id="benchClose">Close</button>
+  </div>
+  <div class="bench-tabs" id="benchTabs" role="tablist"></div>
+  <div class="bench-body">
+    <form class="bench-form" id="benchForm"></form>
+    <div class="bench-out" id="benchOut" aria-live="polite"></div>
+  </div>
+</dialog>
+
 </main>
 
 <script src="vendor/d3.min.js"></script>
 <script src="vendor/topojson-client.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="js/maps-core.js"></script>
+<script src="js/stats-core.js"></script>
+<script src="js/regions.js"></script>
 <script src="js/maps.js"></script>
+<script src="js/analysis.js"></script>
 <script src="js/desktop.js"></script>
 </body>
 </html>

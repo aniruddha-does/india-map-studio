@@ -22,6 +22,7 @@ India Map Studio is a desktop wrapper and extension of the **Map Maker** from th
 - `maps.js` was extended with: an optional middle colour for custom gradients; a horizontal
   legend layout and an optional legend box; three north arrow styles (classic, simple,
   compass rose) with rotation. These settings are saved in projects like the others.
+- Version 2: selection of several states and districts; multi-variable and multi-period data; matching by unique area id; batch map export; an analysis workbench (`stats-core.js`, `analysis.js`, `regions.js`).
 - Added the Electron shell (`main.js`), `renderer/js/desktop.js`, `renderer/css/app.css`,
   the build scripts and the icon.
 
